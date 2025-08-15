@@ -3,10 +3,6 @@
 
 #include <cstdint>
 #include <cstddef>
-#include <initializer_list>
-#include <bitset>
-#include <stdexcept>
-#include <iostream>
 
 /*
     Throughout the program, big-endian order is used
@@ -14,15 +10,7 @@
 */
 
 namespace grain128a {
-    struct State {
-        uint32_t words[4]; // 128 bits state divided into 4 words of 32 bits each
-
-        uint32_t& operator[] (const size_t index) {
-            if (index >= 4) throw std::out_of_range("Index out of range");
-            return words[index];
-        }
-    };
-
+    
     struct Key {
         uint32_t words[4];
     };
@@ -40,7 +28,14 @@ namespace grain128a {
 
     class ShiftRegister {
     private:
-        State state;
+        struct State {
+            uint32_t words[4]; // 128 bits state divided into 4 words of 32 bits each
+
+            uint32_t& operator[] (const size_t index) {
+                return words[index];
+            }
+        } state;
+
     public:
         ShiftRegister() {
             // Initialize the state to zero
@@ -56,14 +51,6 @@ namespace grain128a {
             }
         }
 
-        ShiftRegister(std::initializer_list<uint32_t> init_state) {
-            if (init_state.size() != 4)
-                throw std::invalid_argument("Initializer list must have 4 elements");
-            auto it = init_state.begin();
-            for (int i = 0; i < 4; ++i) {
-                state[i] = *it++;   
-            }
-        }
 
         uint8_t operator[](size_t index) {
             return (state[index / 32] >> (32 - index % 32 - 1)) & 1;
@@ -78,13 +65,9 @@ namespace grain128a {
             state[3] = (state[3] << 1) | new_bit;
         }
 
-        friend std::ostream& operator<<(std::ostream& os, ShiftRegister& sr) {
-            os << std::hex;
-            for (int i = 0; i < 4; ++i) {
-                os << static_cast<int>(sr.state[i]);
-            }
-            os << std::dec;
-            return os;
+        void print_state() {
+            ShiftRegister& sr = *this;
+            printf("%08X %08X %08X %08X\n", sr.state[0], sr.state[1], sr.state[2], sr.state[3]);
         }
     };
 
@@ -93,15 +76,21 @@ namespace grain128a {
     public:
         LFSR() : ShiftRegister() {}
         LFSR(const uint32_t init_state[4]) : ShiftRegister(init_state) {}
-        LFSR(std::initializer_list<uint32_t> init_state) : ShiftRegister(init_state) {}
-        LFSR(IV iv) : ShiftRegister({iv.words[0], iv.words[1], iv.words[2], 0xFFFFFFFE}) {
-            // Initialize the LFSR with an IV, filling the last word with 31 ones and last bit zero
-        }
+        LFSR(IV iv) : ShiftRegister(make_state(iv)) {}
 
         uint8_t update() {
             LFSR& r = *this;
             uint8_t new_bit = r[0] ^ r[7] ^ r[38] ^ r[70] ^ r[81] ^ r[96];
             return new_bit;
+        }
+    private:
+        static const uint32_t* make_state(const IV& iv) {
+            static uint32_t state[4];
+            for (int i = 0; i < 3; ++i) {
+                state[i] = iv.words[i];
+            }
+            state[3] = 0xFFFFFFFE; // Last word is filled with 31 ones and last bit zero
+            return state;
         }
     };
 
@@ -110,10 +99,7 @@ namespace grain128a {
     public:
         NFSR() : ShiftRegister() {}
         NFSR(const uint32_t init_state[4]) : ShiftRegister(init_state) {}
-        NFSR(std::initializer_list<uint32_t> init_state) : ShiftRegister(init_state) {}
-        NFSR(Key key) : ShiftRegister({key.words[0], key.words[1], key.words[2], key.words[3]}) {
-            // Initialize the NFSR with a Key
-        }
+        NFSR(Key key) : ShiftRegister(make_state(key)) {}
 
         uint8_t update(uint8_t lfsr_bit) {
             NFSR& r = *this;
@@ -125,6 +111,14 @@ namespace grain128a {
                                 (r[22] & r[24] & r[25]) ^ (r[70] & r[78] & r[82]);
             return new_bit;
         }
+    private:
+        static const uint32_t* make_state(const Key& key) {
+            static uint32_t state[4];
+            for (int i = 0; i < 4; ++i) {
+                state[i] = key.words[i];
+            }
+            return state;
+        }            
     };
 
 
@@ -143,11 +137,6 @@ namespace grain128a {
 
     public:
         Grain128a(const NFSR& nfsr, const LFSR& lfsr) : nfsr(nfsr), lfsr(lfsr) {
-            this->init();
-        }
-        Grain128a(std::initializer_list<uint32_t> nfsr_init,
-                        std::initializer_list<uint32_t> lfsr_init)
-            : nfsr(nfsr_init), lfsr(lfsr_init) {
             this->init();
         }
         Grain128a(const uint32_t nfsr_init[4], const uint32_t lfsr_init[4])
@@ -221,10 +210,11 @@ namespace grain128a {
             return h() ^ s[93] ^ b[2] ^ b[15] ^ b[36] ^ b[45] ^ b[64] ^ b[73] ^ b[89];
         }
 
-        friend std::ostream& operator<<(std::ostream& os, Grain128a& pg) {
-            os << "NFSR: " << pg.nfsr << std::endl;
-            os << "LFSR: " << pg.lfsr << std::endl;
-            return os;
+        void print_state() {
+            printf("NFSR: ");
+            nfsr.print_state();
+            printf("LFSR: ");
+            lfsr.print_state();
         }
     };
 }

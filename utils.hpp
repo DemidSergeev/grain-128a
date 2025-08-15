@@ -3,7 +3,6 @@
 
 #include <random>
 #include <chrono>
-#include <functional>
 #include "grain128a.hpp"
 
 namespace grain128a {
@@ -27,7 +26,7 @@ namespace grain128a {
         };
     }
 
-    int64_t measure_execution_time(const std::function<void()>& func) {
+    int64_t measure_execution_time(const void(*func)()) {
         auto start = std::chrono::high_resolution_clock::now();
         func();
         auto end = std::chrono::high_resolution_clock::now();
@@ -35,11 +34,13 @@ namespace grain128a {
     }
 
     void print_hex(const uint8_t* data, size_t length) {
-        std::cout << std::hex;
         for (size_t i = 0; i < length; ++i) {
-            std::cout << static_cast<int>(data[i]);
+            printf("%02X", data[i]);
+            if ((i + 1) % 4 == 0) {
+                printf(" ");
+            }
         }
-        std::cout << std::dec << std::endl;
+        printf("\n");
     }
 }
 
